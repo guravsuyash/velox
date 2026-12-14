@@ -1,2 +1,11 @@
+# .gitignore
+deploy/staging/staging_ed25519
+deploy/certs/
 
+# TLS certificates and keys
+deploy/certs/
+*.pem
+*.key
+
+# SSH private key (the .pub file is safe to commit)
 deploy/staging/staging_ed25519

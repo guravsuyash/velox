@@ -26,11 +26,20 @@
     # Used by the hardened config
     web_root: "{{ repo_dir }}" # change if the HTML lives in a subfolder
     server_name: "veloxprivatemanagement.com"
-    enable_tls: false
-    tls_cert: "/etc/letsencrypt/live/{{ server_name }}/fullchain.pem"
-    tls_key: "/etc/letsencrypt/live/{{ server_name }}/privkey.pem"
+    enable_tls: true
+    # Certificate and key on the machine running Ansible (deploy/certs)
+    local_tls_cert: "{{ playbook_dir }}/../certs/fullchain.pem"
+    local_tls_key: "{{ playbook_dir }}/../certs/privkey.pem"
+    # Where they are placed on the server
+    tls_dir: "/etc/nginx/ssl/velox"
+    tls_cert: "{{ tls_dir }}/fullchain.pem"
+    tls_key: "{{ tls_dir }}/privkey.pem"
     content_security_policy: >-
-      default-src 'self'; object-src 'none'; base-uri 'self';
+      default-src 'self';
+      style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+      font-src 'self' data: https://fonts.gstatic.com;
+      img-src 'self' data:;
+      object-src 'none'; base-uri 'self';
       form-action 'self'; frame-ancestors 'none'
 
   pre_tasks:
@@ -40,6 +49,26 @@
       delegate_to: localhost
       become: false
       register: local_conf
+
+    - name: Check the local certificate and key exist
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      delegate_to: localhost
+      become: false
+      register: local_tls_files
+      loop:
+        - "{{ local_tls_cert }}"
+        - "{{ local_tls_key }}"
+      when: enable_tls
+
+    - name: Stop early if the certificate or key is missing
+      ansible.builtin.assert:
+        that: item.stat.exists
+        fail_msg: "Missing TLS file: {{ item.item }}"
+      loop: "{{ local_tls_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: enable_tls
 
     - name: Stop early on bad input
       ansible.builtin.assert:
@@ -55,7 +84,6 @@
         name: [nginx, git, acl, sudo, openssh-client]
         state: present
         update_cache: true
-        # cache_valid_time: 3600
 
     - name: Create deployment user
       ansible.builtin.user:
@@ -139,6 +167,29 @@
         group: root
         mode: "0644"
         backup: true
+      notify: Reload Nginx
+
+    - name: Create certificate directory
+      ansible.builtin.file:
+        path: "{{ tls_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      when: enable_tls
+
+    - name: Copy TLS certificate and key
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop:
+        - { src: "{{ local_tls_cert }}", dest: "{{ tls_cert }}", mode: "0644" }
+        - { src: "{{ local_tls_key }}", dest: "{{ tls_key }}", mode: "0600" }
+      no_log: true
+      when: enable_tls
       notify: Reload Nginx
 
     - name: Generate hardened Nginx config
