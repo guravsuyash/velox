@@ -1,0 +1,24 @@
+services:
+  ansible:
+    build:
+      context: ./deploy/ansible
+      dockerfile: Dockerfile
+    working_dir: /workspace/ansible
+    volumes:
+      - ./deploy:/workspace
+      - ~/.ssh/lensora-aws:/tmp/lensora-aws:ro
+      - ~/.ssh/staging/staging_ed25519:/tmp/staging_ed25519:ro
+    environment:
+      - ANSIBLE_CONFIG=/workspace/ansible/ansible.cfg
+      - ANSIBLE_HOST_KEY_CHECKING=False
+      - AWS_DEFAULT_REGION=ap-south-1
+
+  staging:
+    build:
+      context: ./deploy/staging
+      dockerfile: Dockerfile
+    container_name: velox-staging
+    hostname: staging
+    ports:
+      - "2222:22"
+    restart: unless-stopped
