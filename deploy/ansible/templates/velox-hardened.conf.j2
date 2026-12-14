@@ -1,0 +1,102 @@
+# Managed by Ansible - hardened static HTML site
+limit_req_zone  $binary_remote_addr zone=velox_req:10m rate=10r/s;
+limit_conn_zone $binary_remote_addr zone=velox_conn:10m;
+
+{% if enable_tls %}
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name {{ server_name }};
+    server_tokens off;
+    return 301 https://{{ server_name }}$request_uri;
+}
+
+{% endif %}
+server {
+{% if enable_tls %}
+    listen 443 ssl http2 default_server;
+    listen [::]:443 ssl http2 default_server;
+
+    ssl_certificate     {{ tls_cert }};
+    ssl_certificate_key {{ tls_key }};
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_session_cache shared:velox_ssl:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+{% else %}
+    listen 80 default_server;
+    listen [::]:80 default_server;
+{% endif %}
+
+    server_name {{ server_name }};
+    server_tokens off;
+
+    root {{ web_root }};
+    index index.html;
+    charset utf-8;
+    autoindex off;
+    disable_symlinks if_not_owner from=$document_root;
+
+    access_log /var/log/nginx/velox_access.log;
+    error_log  /var/log/nginx/velox_error.log warn;
+
+    # Security headers (no add_header inside locations, so all of them inherit)
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Content-Security-Policy "{{ content_security_policy }}" always;
+{% if enable_tls %}
+    add_header Strict-Transport-Security "max-age=31536000" always;
+{% endif %}
+
+    # Request limits and timeouts
+    client_max_body_size 1k;
+    client_body_timeout 10s;
+    client_header_timeout 10s;
+    keepalive_timeout 30s;
+    send_timeout 10s;
+    large_client_header_buffers 4 8k;
+
+    limit_req  zone=velox_req burst=20 nodelay;
+    limit_conn velox_conn 20;
+    limit_req_status 429;
+    limit_conn_status 429;
+
+    # Static site: read-only methods
+    if ($request_method !~ ^(GET|HEAD)$) {
+        return 405;
+    }
+
+    # Never serve deployment files or keys
+    location ^~ /deploy/ {
+        return 404;
+    }
+
+    # Block dotfiles such as .git and .env, but keep ACME challenges
+    location ~ /\.(?!well-known/) {
+        return 404;
+    }
+
+    # Block repo, config and backup files
+    location ~* (\.(md|ya?ml|ini|conf|env|log|sh|py|sql|bak|old|swp|pem|key|tf|j2|toml|lock)|/(Dockerfile|Makefile|package(-lock)?\.json))$ {
+        return 404;
+    }
+
+    location ~* \.(css|js|mjs|png|jpe?g|gif|svg|ico|webp|woff2?)$ {
+        try_files $uri =404;
+        expires 7d;
+    }
+
+    location / {
+        try_files $uri $uri/ $uri.html =404;
+        expires -1;
+    }
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml;
+}

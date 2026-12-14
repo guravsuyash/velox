@@ -21,7 +21,7 @@
     site_name: velox
     hardened_site_name: velox-hardened
     # Which site gets the symlink in sites-enabled: "local" or "hardened"
-    nginx_active_site: local
+    nginx_active_site: hardened
 
     # Used by the hardened config
     web_root: "{{ repo_dir }}" # change if the HTML lives in a subfolder

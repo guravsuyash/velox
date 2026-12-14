@@ -1,0 +1,12 @@
+#!/bin/bash
+# Managed by Ansible. Pulls the latest code and reloads Nginx.
+set -euo pipefail
+
+git_as_owner() {
+    runuser -u {{ repo_owner }} -- env HOME={{ repo_owner_home }} git -C {{ repo_dir }} "$@"
+}
+
+git_as_owner fetch --prune origin
+git_as_owner reset --hard "origin/{{ github_branch }}"
+nginx -t
+service nginx reload
